@@ -1,0 +1,3 @@
+# Lets the user who is logged in at this computer configure the keyboard.
+# sudo cp 70-akkohe.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3151", TAG+="uaccess"

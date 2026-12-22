@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "akkohe"
+version = "0.1.0"
+description = "Open configurator for the Akko 3061S HE keyboard"
+readme = "README.md"
+requires-python = ">=3.9"
+
+[project.scripts]
+akkohe = "akkohe.__main__:main"
+
+[tool.setuptools]
+packages = ["akkohe"]
+
+[tool.setuptools.package-data]
+akkohe = ["models.json", "static/*"]

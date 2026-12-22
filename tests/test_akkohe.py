@@ -116,6 +116,34 @@ class Keyboard(unittest.TestCase):
         self.assertEqual(s.state["layers"][5][3], [0, 0, 0, 0])
         self.assertEqual(s.travel["4"]["keys"], {})
 
+    def test_mod_tap_with_fn_gets_shallow_points(self):
+        s, sim = make()
+        ctrl, fn, tap = [0, 0, 224, 0], [10, 1, 0, 0], [0, 0, 57, 0]
+        spec = dict(DEFAULT_TRAVEL, **MT)
+
+        def points():
+            return sim.arrays[0][3], sim.arrays[1][3]
+
+        s.call("set_travel", {"profile": 0, "indices": [3], "spec": spec, "actions": [ctrl, tap]})
+        self.assertEqual(points(), (18, 18))
+        for value in (fn, [10, 1, 1, 0]):
+            s.call("set_travel", {"profile": 0, "indices": [3], "spec": spec, "actions": [value, tap]})
+            self.assertEqual(points(), (0, 0))
+        self.assertEqual(s.travel["0"]["keys"]["3"]["liftTravel"], 18)
+        s.call("set_travel", {"profile": 0, "spec": DEFAULT_TRAVEL})
+        self.assertEqual((points(), sim.arrays[1][14]), ((0, 0), 18))
+        # The hold action can also be changed on the ordinary keymap page.
+        s.call("set_keys", {"layer": 0, "values": {"3": ctrl}})
+        self.assertEqual(points(), (18, 18))
+        s.call("set_keys", {"layer": 0, "values": {"3": fn}})
+        self.assertEqual(points(), (0, 0))
+        data = json.loads(json.dumps(s.call("export_backup", {})))
+        sim.arrays[0][3] = sim.arrays[1][3] = 18
+        s.call("restore", {"data": data})
+        self.assertEqual(points(), (0, 0))
+        s.call("reset_travel", {"profile": 0, "indices": [3]})
+        self.assertEqual(points(), (18, 18))
+
     def test_all_keys_keeps_special_ones(self):
         s, sim = make()
         s.call("set_travel", {"profile": 0, "indices": [3], "spec": MT, "actions": [[0, 0, 224, 0], [0, 0, 41, 0]]})

@@ -54,6 +54,10 @@ def save_json(path, data):
     os.replace(tmp, path)
 
 
+def is_fn_key(value):
+    return list(value[:2]) == [0x0A, 1]
+
+
 def api(fn):
     fn.is_api = True
     return fn
@@ -302,9 +306,13 @@ class Service:
         if any(i not in range(KEYS) or len(v) != 4 or not all(0 <= x <= 255 for x in v) for i, v in clean.items()):
             raise ValueError("Bad key value")
         for index, v in clean.items():
-            if v != target[layer][index]:
+            old = target[layer][index]
+            if v != old:
                 self.kb.set_key(layer, index, v, fn)
                 target[layer][index] = v
+                known = None if fn else self.travel.get(str(layer), {}).get("keys", {}).get(str(index))
+                if known and known["option"] == "mt" and is_fn_key(v) != is_fn_key(old):
+                    self._write_key_travel(layer, index, known)
 
     @api
     def set_rate(self, code):
@@ -348,6 +356,18 @@ class Service:
     def _save_travel(self):
         save_json(self._path("travel-%d.json" % self.kb.device_id), self.travel)
 
+    def _write_key_travel(self, profile, index, spec):
+        """Write the settings of one key, with a workaround for a firmware bug.
+
+        While Fn is on, the firmware handles every key as an ordinary one and forgets its Mod-Tap state, even for the
+        key that holds Fn. If that key releases Fn before it is fully up, the rest of the way counts as a new tap.
+        With both points at 0.1 mm Fn stays on until the key is fully up. Mod-Tap itself does not use these points.
+        The saved settings keep the user's values. Details: section 14 of the protocol document.
+        """
+        if spec["option"] == "mt" and is_fn_key(self.state["layers"][profile][index]):
+            spec = dict(spec, travel=0, liftTravel=0)
+        self.kb.write_travel(profile, index, spec)
+
     def _forget_travel(self):
         for t in self.travel.values():
             t.update(all=None, keys={}, curve=None)
@@ -384,7 +404,7 @@ class Service:
                 if spec["fire"]:
                     v.update(firePressTravel=spec["firePressTravel"], fireLiftTravel=spec["fireLiftTravel"])
                 if v["option"] != "snap":
-                    self.kb.write_travel(profile, int(k), v)
+                    self._write_key_travel(profile, int(k), v)
             t.update(all=spec, keys=special)
             self._save_travel()
             return foreign
@@ -400,7 +420,7 @@ class Service:
                     self.set_keys(profile + slot, {i: actions[slot]})
                 elif slot >= max(slots, 1):
                     self.set_keys(profile + slot, {i: [0, 0, 0, 0]})
-            self.kb.write_travel(profile, i, spec)
+            self._write_key_travel(profile, i, spec)
             t["keys"][str(i)] = dict(spec)
         self._save_travel()
         return []
@@ -579,7 +599,7 @@ class Service:
                 self.travel[p]["keys"].update(normal)
             for i, spec in t["keys"].items():
                 if spec["option"] != "snap":
-                    self.kb.write_travel(int(p), int(i), spec)
+                    self._write_key_travel(int(p), int(i), spec)
                     self.travel[p]["keys"][i] = spec
             if t["curve"]:
                 self.set_curve(int(p), t["curve"]["depth"], t["curve"]["analog"])
@@ -680,7 +700,7 @@ class Service:
                 if i is None or m.get("option") == "snap" or m.get("mode", "normal") != "normal":
                     skipped += 1
                     continue
-                self.kb.write_travel(layer, i, spec)
+                self._write_key_travel(layer, i, spec)
                 self.travel[str(layer)]["keys"][str(i)] = spec
         skipped += self._write_snaps(snaps) if layer == self.state["profile"] else len(snaps)
         self._sync_travel(self.state["profile"])

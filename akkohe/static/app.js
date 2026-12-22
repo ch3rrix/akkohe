@@ -510,8 +510,8 @@ function actionForm(i) {
   }
   const hasMode = S.foreign[S.profile].includes(i) || (profileTravel().keys[i]?.option ?? "normal") !== "normal";
   return h("div", { class: "stack" }, h("p", { class: "soft" }, texts[d.mode]), form,
-    d.mode === "mt" && d.cells[0][0] === 10 && d.cells[0][1] === 1 && h("p", { class: "note" }, T("With Fn while held, firmware 100 sends the tap action on release even after a long hold. The hold time does not change this.",
-      "Если на удержании стоит Fn, прошивка 100 отправляет действие нажатия при отпускании даже после долгого удержания. Время удержания на это не влияет.")),
+    d.mode === "mt" && d.cells[0][0] === 10 && d.cells[0][1] === 1 && h("p", { class: "note" }, T("The firmware has a bug with Fn while held: it adds the tap action after a long hold. To avoid it, the program writes 0.1 mm actuation and release points for this key. Fn turns off only when the key is fully up.",
+      "В прошивке есть ошибка с Fn на удержании: после долгого удержания она добавляет короткое действие. Чтобы её обойти, программа записывает этой клавише срабатывание и отпускание 0,1 мм. Fn выключится, только когда клавиша полностью поднимется.")),
     check("Rapid Trigger", d.base.fire, (on) => { d.base.fire = on; }),
     h("div", { class: "row" }, h("button", { class: "main", onclick: save }, T("Write to the key", "Записать в клавишу")),
       hasMode && h("button", { onclick: async () => { await run("reset_travel", { profile: S.profile, indices: [i] }); ui.special = null; render(); } },

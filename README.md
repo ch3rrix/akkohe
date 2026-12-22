@@ -65,9 +65,9 @@ Without the interface: `--info`, `--backup FILE`, `--restore FILE`.
 | | Real keyboard, ID 1783, firmware 100, Windows | Simulator only |
 |---|---|---|
 | Written, read back and restored | keys, Fn layer, options, travel preset, Light Speed keys, profile, macros, lighting, per-key colors, full restore | |
-| Confirmed by pressing keys | actuation point, Rapid Trigger, Mod-Tap, DKS, WASD as a gamepad stick with the linear curve | |
+| Confirmed by pressing keys | actuation point, Rapid Trigger, Mod-Tap, DKS, both Toggle modes, WASD as a gamepad stick with the linear curve, D-pad, gamepad buttons and other axes (no problems reported), calibration and travel test (the user reported that they work, no numbers recorded) | |
 | Accepted by the keyboard, effect not observed | music and screen color frames | |
-| Not tried on the keyboard | | other gamepad axes and buttons, other curves, Toggle, travel for all keys at once, calibration, travel test, factory reset, launch actions, Snap |
+| Not tried on the keyboard | | other curves, travel for all keys at once, factory reset, launch actions, Snap |
 
 On Linux the tests and the simulator run, but no real keyboard was connected there.
 

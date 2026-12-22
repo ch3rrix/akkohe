@@ -607,6 +607,15 @@ function curvePanel() {
 }
 
 let padText = "";
+const hats = new Set(); // axes that turned out to be a D-pad
+/** Chromium shows a D-pad as one axis: 8 directions from -1 to 1, and a value out of range when released. */
+function hatName(pad, a, n) {
+  const id = pad.id + n;
+  if (Math.abs(a) > 1.01) hats.add(id);
+  if (!hats.has(id)) return null;
+  if (Math.abs(a) > 1.01) return T("released", "отпущен");
+  return ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"][Math.round((a + 1) * 3.5)];
+}
 function padLoop() {
   const box = document.getElementById("pad");
   if (box) {
@@ -616,7 +625,7 @@ function padLoop() {
     if (text !== padText || !box.childNodes.length) {
       padText = text;
       box.replaceChildren(...(pad ? [h("div", { class: "small soft" }, pad.id),
-        ...pad.axes.map((a, n) => h("div", { class: "row small" }, T("Axis ", "Ось ") + n, h("div", { class: "meter", style: "flex:1" }, h("i", { style: `width:${(a + 1) * 50}%` })), a.toFixed(2))),
+        ...pad.axes.map((a, n) => (hatName(pad, a, n) ? h("div", { class: "row small" }, "D-pad", h("b", {}, hatName(pad, a, n))) : null) || h("div", { class: "row small" }, T("Axis ", "Ось ") + n, h("div", { class: "meter", style: "flex:1" }, h("i", { style: `width:${(a + 1) * 50}%` })), a.toFixed(2))),
         h("div", { class: "chips" }, pad.buttons.map((b, n) => h("button", { class: b.pressed ? "on" : "", tabindex: -1 }, n + 1)))]
         : [h("p", { class: "soft" }, T("The browser sees a gamepad only after you press one of its keys.", "Браузер увидит геймпад, только когда вы нажмёте одну из его клавиш."))]));
     }

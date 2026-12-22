@@ -167,6 +167,7 @@ function valueName(v) {
   const m = mouse().find((x) => same(x[0], v));
   if (m) return m[1];
   if (v[0] === 9) return T("Macro ", "Макрос ") + (v[2] + 1);
+  if (v[0] === 10 && v[1] === 24 && v[2] < 4 && !v[3]) return T("Preset ", "Пресет ") + Object.values(presetNames())[v[2]];
   if (v[0] === 0) return v.slice(1).filter(Boolean).map(hidName).join(" + ");
   return hex(v);
 }
@@ -342,8 +343,21 @@ const profileTravel = () => S.travel[S.profile];
 const specOf = (i) => profileTravel().keys[i] || (S.foreign[S.profile].includes(i) ? null : profileTravel().all);
 const travelMm = (v) => (v + 1) / 10;
 
+// In the order of the preset numbers in the keyboard.
+const presetNames = () => ({ comfort: T("Comfort", "Комфорт"), sensitive: T("Sensitive", "Чувствительный"), gaming: T("Gaming", "Игровой"), custom: T("Custom", "Свой") });
+
+/** The firmware runs Mod-Tap only in the Custom preset, and Fn+E/R/T/Y change the preset by accident. */
+function presetWarning() {
+  const keys = S.keys.map((k) => k[0]).filter((i) => S.foreign[S.profile].includes(i) || (profileTravel().keys[i]?.option ?? "normal") !== "normal");
+  if (S.mode.mode === "custom" || !keys.length) return null;
+  const name = presetNames()[S.mode.mode] || S.mode.mode;
+  return h("div", { class: "note row" }, h("span", {}, T(`The “${name}” preset is on. Mod-Tap and other double actions may not work in it: `, `Включён пресет «${name}». Mod-Tap и другие двойные действия в нём могут не работать: `)
+    + keys.map(keyLabel).join(", ") + "."),
+  h("button", { onclick: () => run("set_mode", { ...S.mode, mode: "custom" }) }, T("Switch to Custom", "Включить «Свой»")));
+}
+
 function presetPanel() {
-  const names = { comfort: T("Comfort", "Комфорт"), sensitive: T("Sensitive", "Чувствительный"), gaming: T("Gaming", "Игровой"), custom: T("Custom", "Свой") };
+  const names = presetNames();
   return h("div", { class: "panel stack" }, h("h3", {}, T("Travel preset", "Пресет хода")),
     h("div", { class: "row" }, Object.entries(names).map(([id, name]) =>
       h("button", { class: S.mode.mode === id ? "on" : "", onclick: () => run("set_mode", { ...S.mode, mode: id }) }, name))),
@@ -496,6 +510,8 @@ function actionForm(i) {
   }
   const hasMode = S.foreign[S.profile].includes(i) || (profileTravel().keys[i]?.option ?? "normal") !== "normal";
   return h("div", { class: "stack" }, h("p", { class: "soft" }, texts[d.mode]), form,
+    d.mode === "mt" && d.cells[0][0] === 10 && d.cells[0][1] === 1 && h("p", { class: "note" }, T("With Fn while held, firmware 100 sends the tap action on release even after a long hold. The hold time does not change this.",
+      "Если на удержании стоит Fn, прошивка 100 отправляет действие нажатия при отпускании даже после долгого удержания. Время удержания на это не влияет.")),
     check("Rapid Trigger", d.base.fire, (on) => { d.base.fire = on; }),
     h("div", { class: "row" }, h("button", { class: "main", onclick: save }, T("Write to the key", "Записать в клавишу")),
       hasMode && h("button", { onclick: async () => { await run("reset_travel", { profile: S.profile, indices: [i] }); ui.special = null; render(); } },
@@ -944,7 +960,7 @@ function render() {
         S.officialApp && h("p", { class: "note" }, T("Akko Cloud Driver is running. Close it completely: two programs at once can mix up the answers of the keyboard.",
           "Запущен Akko Cloud Driver. Закройте его полностью: две программы одновременно могут перепутать ответы клавиатуры.")),
         !S.device.tested && h("p", { class: "note" }, T("This model was not tested with this program.", "Эту модель с этой программой не проверяли.")),
-        PAGES[page][1]())));
+        presetWarning(), PAGES[page][1]())));
   document.querySelectorAll(".scroll, .board-wrap").forEach((e, n) => { if (scroll[n]) [e.scrollTop, e.scrollLeft] = scroll[n]; });
   padText = "";
 }

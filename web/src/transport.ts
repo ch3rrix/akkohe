@@ -1,5 +1,5 @@
 /** Access to the keyboard through WebHID. Replaces hid_linux.py and hid_windows.py. */
-import { AccessError, HidError } from "./errors";
+import { AccessError, HidError, InUseError } from "./errors";
 import { VENDOR_ID } from "./protocol";
 import type { Bytes, FeatureDevice } from "./types";
 
@@ -8,8 +8,16 @@ const COMMANDS = 2; // usage of the collection with the 64 byte feature report
 const EVENTS = 1; // usage of the collection with the event report
 const EVENT_REPORT = 5;
 
-/** The part of navigator.hid that is used here, so that tests can replace it. */
-export type HidAccess = Pick<HID, "getDevices" | "requestDevice">;
+/** The parts of the browser that are used here, so that tests can replace them. */
+export type HidAccess = Pick<HID, "getDevices" | "requestDevice" | "addEventListener" | "removeEventListener">;
+export type Locks = Pick<LockManager, "request">;
+
+export interface Callbacks {
+  /** The 3 bytes of an event report */
+  onEvent: (report: Bytes) => void;
+  /** The keyboard was unplugged */
+  onLost: () => void;
+}
 
 /** Only Chrome, Edge and similar browsers have WebHID, and only on https:// and localhost. */
 export const isSupported = (): boolean => typeof navigator !== "undefined" && "hid" in navigator;
@@ -35,18 +43,33 @@ export async function askForKeyboard(hid: HidAccess = navigator.hid): Promise<bo
   return devices.length > 0;
 }
 
+/** Returns a function that releases the lock, or null if another tab holds it. */
+function lockKeyboard(locks: Locks): Promise<(() => void) | null> {
+  return new Promise((done, failed) => {
+    // The browser keeps the lock until the inner promise is resolved, or until the tab is closed.
+    locks.request("akkohe-keyboard", { ifAvailable: true }, (lock) => {
+      if (!lock) return done(null);
+      return new Promise<void>((release) => done(release));
+    }).catch(failed);
+  });
+}
+
 /**
  * Open the keyboard, if the user has already picked it. Returns null if there is none.
  *
  * The two collections may belong to one HIDDevice or to two, depending on the system, so both are looked up among all
- * devices. `onEvent` gets the 3 bytes of an event report.
+ * devices.
  */
-export async function openKeyboard(onEvent: (report: Bytes) => void, hid: HidAccess = navigator.hid): Promise<WebHidKeyboard | null> {
+export async function openKeyboard(
+  callbacks: Callbacks, hid: HidAccess = navigator.hid, locks: Locks = navigator.locks,
+): Promise<WebHidKeyboard | null> {
   const devices = await hid.getDevices();
   const commands = devices.find(takesCommands);
   if (!commands) return null;
   const events = devices.find((d) => d.productId === commands.productId && sendsEvents(d)) ?? null;
-  const keyboard = new WebHidKeyboard(commands, events, onEvent);
+  const release = await lockKeyboard(locks);
+  if (!release) throw new InUseError("The keyboard is in use in another tab");
+  const keyboard = new WebHidKeyboard(commands, events, callbacks, hid, release);
   await keyboard.open();
   return keyboard;
 }
@@ -55,16 +78,14 @@ export class WebHidKeyboard implements FeatureDevice {
   constructor(
     private readonly commands: HIDDevice,
     private readonly events: HIDDevice | null,
-    private readonly onEvent: (report: Bytes) => void,
+    private readonly callbacks: Callbacks,
+    private readonly hid: HidAccess,
+    private readonly release: () => void,
   ) {}
 
   /** Without events the keyboard cannot say when it is busy, and fixed pauses are used instead. */
   get hasEvents(): boolean {
     return this.events !== null;
-  }
-
-  owns(device: HIDDevice): boolean {
-    return device === this.commands || device === this.events;
   }
 
   async open(): Promise<void> {
@@ -75,6 +96,7 @@ export class WebHidKeyboard implements FeatureDevice {
       throw new AccessError("Cannot open the keyboard: " + reason(e));
     }
     this.events?.addEventListener("inputreport", this.listen);
+    this.hid.addEventListener("disconnect", this.lost);
   }
 
   async setFeature(payload: Bytes): Promise<void> {
@@ -102,6 +124,7 @@ export class WebHidKeyboard implements FeatureDevice {
 
   async close(): Promise<void> {
     this.events?.removeEventListener("inputreport", this.listen);
+    this.hid.removeEventListener("disconnect", this.lost);
     for (const d of this.devices()) {
       try {
         await d.close();
@@ -109,6 +132,7 @@ export class WebHidKeyboard implements FeatureDevice {
         // already unplugged
       }
     }
+    this.release();
   }
 
   private devices(): HIDDevice[] {
@@ -118,6 +142,10 @@ export class WebHidKeyboard implements FeatureDevice {
   private readonly listen = (e: HIDInputReportEvent): void => {
     // The same interface also sends media keys and gamepad reports.
     if (e.reportId !== EVENT_REPORT || e.data.byteLength < 3) return;
-    this.onEvent(Uint8Array.from([0, 1, 2], (i) => e.data.getUint8(i)));
+    this.callbacks.onEvent(Uint8Array.from([0, 1, 2], (i) => e.data.getUint8(i)));
+  };
+
+  private readonly lost = (e: HIDConnectionEvent): void => {
+    if (e.device === this.commands || e.device === this.events) this.callbacks.onLost();
   };
 }

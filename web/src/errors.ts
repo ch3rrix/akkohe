@@ -8,6 +8,16 @@ export class AccessError extends HidError {
   override name = "AccessError";
 }
 
+/** Another tab of this browser is connected to the keyboard. Two at once would mix up its answers. */
+export class InUseError extends HidError {
+  override name = "InUseError";
+}
+
+/** The browser did not save the data. */
+export class StorageError extends Error {
+  override name = "StorageError";
+}
+
 /** The keyboard is connected, but it did not answer or did not keep a value. */
 export class ProtocolError extends HidError {
   override name = "ProtocolError";

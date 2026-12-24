@@ -584,6 +584,16 @@ export class Keyboard {
     await this.write(bytes(0x1b, on ? 1 : 0), { stored: false });
   }
 
+  /**
+   * For a page that is being closed: timers do not run any more, so send at once and do not wait. Ends the travel
+   * test, during which the keyboard does not type, and the calibration.
+   */
+  sendLastWords(stream: boolean, calibration: boolean): void {
+    const send = (packet: Bytes) => void this.dev.setFeature(addChecksum(packet)).catch(() => {});
+    if (stream) send(bytes(0x1b, 0));
+    if (calibration) send(bytes(0x1e, 0));
+  }
+
   async calibrateZero(): Promise<void> {
     await this.write(bytes(0x1c, 1));
     await sleep(2 * this.pace);

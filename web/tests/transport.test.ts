@@ -1,69 +1,17 @@
 import { describe, expect, test } from "vitest";
-import { AccessError, HidError } from "../src/errors";
+import { AccessError, HidError, InUseError } from "../src/errors";
 import { Keyboard } from "../src/protocol";
-import { SimulatedDevice } from "../src/simulator";
-import { askForKeyboard, openKeyboard, type HidAccess } from "../src/transport";
-import type { Bytes } from "../src/types";
+import { askForKeyboard, openKeyboard, type Callbacks } from "../src/transport";
+import { access, COMMANDS, EVENTS, FakeDevice, FakeLocks, unplug } from "./fake-hid";
 
-const COMMANDS = { usagePage: 0xffff, usage: 2, inputReports: [], featureReports: [{ reportId: 0 }] };
-// The other collections are those which the real keyboard showed in Chrome.
-const EVENTS = [
-  { usagePage: 0x0c, usage: 1, inputReports: [{ reportId: 3 }], featureReports: [] },
-  { usagePage: 0xffff, usage: 1, inputReports: [{ reportId: 5 }], featureReports: [] },
-  { usagePage: 1, usage: 5, inputReports: [{ reportId: 7 }], featureReports: [] },
-];
+const open = (hid: ReturnType<typeof access>, callbacks = ignore, locks = new FakeLocks()) => openKeyboard(callbacks, hid, locks);
 
-/** A HIDDevice in front of the simulated keyboard. */
-class FakeDevice extends EventTarget {
-  opened = false;
-  refuse = false;
-  gone = false;
-  prefix = false;
-  constructor(readonly collections: object[], readonly sim = new SimulatedDevice(), readonly productId = 0x4035, readonly vendorId = 0x3151) {
-    super();
-  }
-
-  async open() {
-    if (this.refuse) throw new DOMException("Failed to open the device.", "NotAllowedError");
-    this.opened = true;
-  }
-
-  async close() { this.opened = false; }
-
-  private check(id: number) {
-    if (!this.opened || this.gone) throw new DOMException("The device must be opened first.", "InvalidStateError");
-    expect(id).toBe(0);
-  }
-
-  async sendFeatureReport(id: number, data: Bytes) {
-    this.check(id);
-    await this.sim.setFeature(data);
-  }
-
-  async receiveFeatureReport(id: number) {
-    this.check(id);
-    // Not at the start of the buffer: byteOffset must be respected.
-    const answer = await this.sim.getFeature(), skip = this.prefix ? 3 : 4;
-    const buffer = new Uint8Array(4 + answer.length);
-    buffer.set(answer, 4);
-    return new DataView(buffer.buffer, skip);
-  }
-
-  report(reportId: number, ...data: number[]) {
-    this.dispatchEvent(Object.assign(new Event("inputreport"), { reportId, data: new DataView(Uint8Array.from(data).buffer) }));
-  }
-}
-
-const access = (...devices: FakeDevice[]): HidAccess => ({
-  getDevices: async () => devices as unknown as HIDDevice[],
-  requestDevice: async () => devices as unknown as HIDDevice[],
-});
-const ignore = () => {};
+const ignore: Callbacks = { onEvent: () => {}, onLost: () => {} };
 
 describe("finding the keyboard", () => {
   test("two devices, as on Linux", async () => {
     const events = new FakeDevice(EVENTS), commands = new FakeDevice([COMMANDS]);
-    const device = (await openKeyboard(ignore, access(events, commands)))!;
+    const device = (await open(access(events, commands)))!;
     expect([device.hasEvents, events.opened, commands.opened]).toEqual([true, true, true]);
     expect((await Keyboard.open(device, { write: 0, read: 0 })).deviceId).toBe(1783);
     await device.close();
@@ -72,18 +20,18 @@ describe("finding the keyboard", () => {
 
   test("one device with all collections", async () => {
     const all = new FakeDevice([...EVENTS, COMMANDS]);
-    expect((await openKeyboard(ignore, access(all)))!.hasEvents).toBe(true);
+    expect((await open(access(all)))!.hasEvents).toBe(true);
   });
 
   test("no events", async () => {
     const other = new FakeDevice(EVENTS, undefined, 0x1111);
-    expect((await openKeyboard(ignore, access(other, new FakeDevice([COMMANDS]))))!.hasEvents).toBe(false);
+    expect((await open(access(other, new FakeDevice([COMMANDS]))))!.hasEvents).toBe(false);
   });
 
   test("nothing suitable", async () => {
     const stranger = new FakeDevice([COMMANDS], undefined, 0x4035, 0x1234);
-    expect(await openKeyboard(ignore, access())).toBeNull();
-    expect(await openKeyboard(ignore, access(new FakeDevice(EVENTS), stranger))).toBeNull();
+    expect(await open(access())).toBeNull();
+    expect(await open(access(new FakeDevice(EVENTS), stranger))).toBeNull();
   });
 
   test("the dialog", async () => {
@@ -94,7 +42,7 @@ describe("finding the keyboard", () => {
 
 test("events: only report 5 gets through, and only while open", async () => {
   const got: number[][] = [], device = new FakeDevice([...EVENTS, COMMANDS]);
-  const keyboard = (await openKeyboard((r) => got.push([...r]), access(device)))!;
+  const keyboard = (await open(access(device), { ...ignore, onEvent: (r) => got.push([...r]) }))!;
   device.report(5, 0x0f, 1, 0);
   device.report(3, 0xcd, 0);
   device.report(7, 1, 2, 3, 4);
@@ -107,23 +55,46 @@ test("events: only report 5 gets through, and only while open", async () => {
 test("a report ID in front of the answer is dropped", async () => {
   const device = new FakeDevice([COMMANDS]);
   device.prefix = true;
-  const kb = await Keyboard.open((await openKeyboard(ignore, access(device)))!, { write: 0, read: 0 });
+  const kb = await Keyboard.open((await open(access(device)))!, { write: 0, read: 0 });
   expect(kb.deviceId).toBe(1783);
   // A layer may begin with a zero of its own, which must stay.
   expect(await kb.getLayer(0)).toEqual(kb.model!.matrix);
+});
+
+test("only one tab at a time", async () => {
+  const locks = new FakeLocks(), hid = access(new FakeDevice([COMMANDS]));
+  const first = (await open(hid, ignore, locks))!;
+  await expect(open(hid, ignore, locks)).rejects.toThrow(InUseError);
+  await first.close();
+  expect(await open(hid, ignore, locks)).not.toBeNull();
+});
+
+test("unplugging is reported once, and only for this keyboard", async () => {
+  const device = new FakeDevice([...EVENTS, COMMANDS]), hid = access(device);
+  let lost = 0;
+  const keyboard = (await open(hid, { ...ignore, onLost: () => lost++ }))!;
+  unplug(hid, new FakeDevice([]));
+  expect(lost).toBe(0);
+  unplug(hid, device);
+  await keyboard.close();
+  unplug(hid, device);
+  expect(lost).toBe(1);
 });
 
 describe("errors", () => {
   test("opening is refused", async () => {
     const events = new FakeDevice(EVENTS), commands = new FakeDevice([COMMANDS]);
     events.refuse = true;
-    await expect(openKeyboard(ignore, access(events, commands))).rejects.toThrow(AccessError);
+    const locks = new FakeLocks(), hid = access(events, commands);
+    await expect(open(hid, ignore, locks)).rejects.toThrow(AccessError);
     expect(commands.opened).toBe(false);
+    events.refuse = false; // the udev rule was installed: the lock must be free again
+    expect(await open(hid, ignore, locks)).not.toBeNull();
   });
 
   test("the cable is pulled out", async () => {
     const device = new FakeDevice([COMMANDS]);
-    const kb = await Keyboard.open((await openKeyboard(ignore, access(device)))!, { write: 0, read: 0 });
+    const kb = await Keyboard.open((await open(access(device)))!, { write: 0, read: 0 });
     device.gone = true;
     const e = await kb.getProfile().catch((x: unknown) => x);
     expect(e).toBeInstanceOf(HidError);

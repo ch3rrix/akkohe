@@ -1,0 +1,24 @@
+{
+  "name": "akkohe-web",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Open configurator for the Akko 3061S HE keyboard, in the browser",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "fixtures": "python3 tools/make_fixtures.py"
+  },
+  "devDependencies": {
+    "@types/w3c-web-hid": "^1.0.7",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}

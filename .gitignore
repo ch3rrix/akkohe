@@ -1,2 +1,4 @@
 /akkohe/__pycache__
 /akkohe.egg-info
+/web/node_modules
+/web/dist

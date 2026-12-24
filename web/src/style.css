@@ -64,6 +64,17 @@ a { color: var(--accent); }
 .chips button { padding: 4px 9px; min-width: 36px; }
 .group { margin-bottom: 12px; }
 .group > .small { margin-bottom: 4px; }
+/* The keyboard on the "Key" tab. --u is the width of one key: it shrinks with the page, then the board scrolls. */
+.kb-wrap { container-type: inline-size; margin-bottom: 14px; }
+.kb { --u: clamp(36px, calc(100cqw / 22.5), 50px); position: relative; margin: 0 auto; user-select: none; }
+.kc { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; padding: 2px; min-width: 0; line-height: 1.2; font-size: 12px; font-weight: 600; text-align: center; border-bottom-width: 3px; }
+/* The transparent border is the gap between the keys */
+.kb .kc { position: absolute; border: 2px solid transparent; border-radius: 9px; background-clip: padding-box; box-shadow: inset 0 0 0 1px var(--key-edge); }
+.kc.mod { background-color: var(--bg); font-size: 11px; font-weight: 500; }
+.kc.mod.sign { font-size: 15px; }
+.kc.on, .kc.mod.on { background-color: var(--accent); color: var(--accent-ink); }
+.kb .kc:hover { border-color: var(--accent); }
+.kb-other .kc { min-width: 46px; height: 38px; padding: 2px 8px; }
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 14px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
 .tabs button { background: none; border-color: transparent; }
 .tabs button.on { background: var(--tint); font-weight: 600; }

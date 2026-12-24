@@ -1,6 +1,7 @@
 import udevRule from "../../70-akkohe.rules?raw";
 import { parseImport } from "./files";
 import { tables } from "./keycodes"; // functions, gamepad codes, light effects
+import { OTHER_KEYS, PICKER_HEIGHT, PICKER_KEYS, PICKER_WIDTH } from "./picker-layout";
 
 // ------------------------------------------------------------------ basics
 
@@ -216,11 +217,9 @@ function picker(current, onpick) {
     ["mouse", T("Mouse", "Мышь")], ["pad", T("Gamepad", "Геймпад")], ["macro", T("Macro", "Макрос")], ["raw", T("Code", "Код")]];
   let body;
   if (ui.pick === "key") {
-    const names = { letters: T("Letters", "Буквы"), digits: T("Digits", "Цифры"), main: T("Main", "Основные"), mods: T("Modifiers", "Модификаторы"),
-      fkeys: "F1–F24", nav: T("Navigation", "Навигация"), numpad: T("Numpad", "Цифровой блок"), intl: T("International", "Международные") };
     body = [h("div", { class: "row group" },
       chip([0, 0, 0, 0], T("Disable the key", "Отключить клавишу")), captureButton((hid) => onpick([0, 0, hid, 0]))),
-    Object.entries(names).map(([g, title]) => group(title, HID.filter((k) => k.group === g).map((k) => chip([0, 0, k.hid, 0], k.name))))];
+    keyboardPicker(current && current[0] === 0 && !current[1] && !current[3] ? current[2] : 0, (hid) => onpick([0, 0, hid, 0]))];
   } else if (ui.pick === "combo") {
     const start = current && current[0] === 0 ? current.slice(1).filter(Boolean) : [224];
     const parts = [start[0] || 224, start[1] || 0, start[2] || 0];
@@ -259,6 +258,20 @@ function picker(current, onpick) {
   }
   return h("div", {}, h("div", { class: "tabs" }, tabs.map(([id, name]) =>
     h("button", { class: ui.pick === id ? "on" : "", onclick: () => { ui.pick = id; render(); } }, name))), body);
+}
+
+/** A full-size keyboard: press a key on it to assign that key. */
+function keyboardPicker(current, onpick) {
+  const u = (n) => `calc(var(--u) * ${n})`;
+  const key = (hid, { text = hidName(hid), shift, mod = true } = {}, style) => h("button", {
+    class: "kc" + (mod ? " mod" : "") + (text.length === 1 ? " sign" : "") + (hid === current ? " on" : ""), style,
+    title: hidName(hid), "aria-label": hidName(hid), "aria-pressed": String(hid === current), onclick: () => onpick(hid),
+  }, shift && h("span", {}, shift), h("span", {}, text));
+  return [
+    h("div", { class: "board-wrap kb-wrap" }, h("div", { class: "kb", style: `width:${u(PICKER_WIDTH)};height:${u(PICKER_HEIGHT)}` },
+      PICKER_KEYS.map((k) => key(k.hid, k, `left:${u(k.x)};top:${u(k.y)};width:${u(k.w)};height:${u(k.h)}`)))),
+    h("div", { class: "row kb-other" }, h("span", { class: "small soft" }, T("Keys of other layouts", "Клавиши других раскладок")), OTHER_KEYS.map((hid) => key(hid))),
+  ];
 }
 
 function padGroups(chip, group) {

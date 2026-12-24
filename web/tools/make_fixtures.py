@@ -11,13 +11,12 @@ import os
 import random
 import sys
 import tempfile
-import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", ".."))
 from akkohe import keycodes as K, protocol as P  # noqa: E402
 from akkohe.server import tables  # noqa: E402
-from akkohe.service import DEFAULT_TRAVEL, Service  # noqa: E402
+from akkohe.service import DEFAULT_TRAVEL, Service, parse_import  # noqa: E402
 from akkohe.simulator import SimulatedDevice  # noqa: E402
 
 OUT = os.path.join(HERE, "..", "tests", "fixtures")
@@ -270,15 +269,22 @@ def scenarios():
     return out
 
 
-def compressed():
-    text = json.dumps({"name": "тест", "value": []}, ensure_ascii=False).encode()
-    raw = zlib.compressobj(wbits=-15)
-    files = {"plain": text, "with BOM": b"\xef\xbb\xbf" + text, "raw deflate": raw.compress(text) + raw.flush(),
-             "zlib": zlib.compress(text), "not JSON": b"hello", "empty": b""}
-    return [{"name": n, "base64": base64.b64encode(b).decode(), "ok": n not in ("not JSON", "empty")} for n, b in files.items()]
+# Not compressed here: zlib and zlib-ng give different bytes for the same text.
+FILES = {
+    "plain": "eyJuYW1lIjogItGC0LXRgdGCIiwgInZhbHVlIjogW119",
+    "with BOM": "77u/eyJuYW1lIjogItGC0LXRgdGCIiwgInZhbHVlIjogW119",
+    "raw deflate": "q1bKS8xNVbJSULrYdGHrxcaLTUo6CkpliTmlIMHo2FoA",
+    "zlib": "eJyrVspLzE1VslJQuth0YevFxotNSjoKSmWJOaUgwejYWgDfPwy4",
+    "not JSON": "aGVsbG8=",
+    "empty": "",
+}
+
+
+def files():
+    return [{"name": n, "base64": data, **attempt(parse_import, base64.b64decode(data))} for n, data in FILES.items()]
 
 
 if __name__ == "__main__":
     save("packets.json", packets())
     save("keycodes.json", key_values())
-    save("scenarios.json", {"scenarios": scenarios(), "files": compressed()})
+    save("scenarios.json", {"scenarios": scenarios(), "files": files()})

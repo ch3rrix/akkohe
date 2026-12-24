@@ -54,8 +54,8 @@ for (const s of fixtures.scenarios) {
 test("files", async () => {
   for (const f of fixtures.files) {
     const raw = Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0));
-    if (f.ok) expect(await parseImport(raw), f.name).toEqual({ name: "тест", value: [] });
-    else await expect(parseImport(raw), f.name).rejects.toThrow("The file is not a configuration");
+    if (f.error) await expect(parseImport(raw), f.name).rejects.toThrow(f.error);
+    else expect(await parseImport(raw), f.name).toEqual({ name: "тест", value: [] });
   }
   await expect(parseImport(new Uint8Array((4 << 20) + 1))).rejects.toThrow("too large");
   expect(toHex(fromHex("00ff"))).toBe("00ff");
